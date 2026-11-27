@@ -33,7 +33,6 @@ from vllm_ascend.attention.dsa_attn_kv_plan import (
     write_dsa_cache,
 )
 from vllm_ascend.attention.mixed_quant_sparse_flash_mla import (
-    mixed_quant_sparse_flash_mla_metadata_fp8,
     mixed_quant_sparse_flash_mla_metadata_turboquant,
 )
 from vllm_ascend.attention.sparse_flash_mla import sparse_flash_mla_metadata
@@ -797,12 +796,16 @@ class AscendDSAMetadataBuilder(AttentionMetadataBuilder[AscendDSAMetadata]):
         )
         sas_plan = get_dsa_attn_kv_plan(vllm_config, self.compressor_ratio)
         # Size the buffer for the metadata operator selected by the cache plan.
+        # mixed_quant_sparse_flash_mla_metadata_fp8 always returns a
+        # SAS_METADATA_BUFFER_SIZE-long tensor (probed on A5 across batch,
+        # sequence length, and dspark/normal mask modes), so it must stay in
+        # the 1024 bucket; putting it here made every fp8-KV startup fail at
+        # `output[:2048] = sas_metadata` with an expanded-size error.
         self.sas_metadata_buffer_size = (
             SPARSE_FLASH_MLA_METADATA_BUFFER_SIZE
             if sas_plan.get_dsa_sparse_attn_metadata_op()
             in (
                 sparse_flash_mla_metadata,
-                mixed_quant_sparse_flash_mla_metadata_fp8,
                 mixed_quant_sparse_flash_mla_metadata_turboquant,
             )
             else SAS_METADATA_BUFFER_SIZE
