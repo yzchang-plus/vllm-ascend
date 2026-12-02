@@ -189,3 +189,27 @@ def test_qwen4_moe_ple_limits(engram_config):
     config.engram_config = EngramConfig(cpu_offload=True)
     with pytest.raises(ValueError, match="non-empty n-gram"):
         config.engram_config.verify_model_config(config.model_config)
+
+
+def test_bigtensorloader_skips_auto_engram_infer_on_deepseek_v41(engram_config):
+    from vllm.config import VllmConfig
+
+    from vllm_ascend.platform import _validate_engram_config
+
+    engram_config.engram_config = None
+    engram_config.load_config.load_format = "bigtensorloader"
+    VllmConfig._resolve_and_verify_engram_config(engram_config)
+    _validate_engram_config(engram_config)
+    assert engram_config.engram_config is None
+
+
+def test_bigtensorloader_retains_explicit_engram_config(engram_config):
+    from vllm.config import VllmConfig
+
+    from vllm_ascend.platform import _validate_engram_config
+
+    explicit_config = engram_config.engram_config
+    engram_config.load_config.load_format = "bigtensorloader"
+    VllmConfig._resolve_and_verify_engram_config(engram_config)
+    _validate_engram_config(engram_config)
+    assert engram_config.engram_config is explicit_config
