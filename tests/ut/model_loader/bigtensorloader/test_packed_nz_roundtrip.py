@@ -87,6 +87,7 @@ class TestPackedNzSnapshotRoundtrip(unittest.TestCase):
         self.assertEqual(entry["save_dtype"], "int8")
         self.assertEqual(entry["dtype"], "int32")
         self.assertEqual(entry["format"], ACL_FORMAT_FRACTAL_NZ)
+        self.assertNotIn("nz_cast_spec", entry)
         self.assertEqual(entry["nbytes"], packed.numel() * packed.element_size())
         # logical int32 shape: last dim divided by 4
         self.assertEqual(entry["shape"][-1], shape_int8[-1] // 4)
@@ -100,7 +101,9 @@ class TestPackedNzSnapshotRoundtrip(unittest.TestCase):
         self.assertEqual(got.dtype, torch.int32)
         self.assertEqual(tuple(got.shape), tuple(packed.shape))
         self.assertEqual(int(torch_npu.get_npu_format(got)), ACL_FORMAT_FRACTAL_NZ)
-        self.assertTrue(torch.equal(got.view(torch.int8), packed.view(torch.int8)))
+        # aclnn equal does not accept NZ internal-format tensors; compare the
+        # raw bytes on CPU instead (D2H preserves the physical NZ layout).
+        self.assertTrue(torch.equal(got.view(torch.int8).cpu(), packed.view(torch.int8).cpu()))
         self.assertTrue(torch.equal(restored.w_plain.data, model.w_plain.data))
 
     @patch("torch.distributed.get_world_size", return_value=1)
