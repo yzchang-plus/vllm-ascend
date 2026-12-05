@@ -24,7 +24,8 @@ kill_stale_vllm
 # /proc/__bigtensor_save_failure_test__：procfs，mkdir/写文件都会失败
 READONLY_CKPT="/proc/__bigtensor_save_failure_test__"
 LOG_PREFIX="${LOG_DIR}/03_save"
-MODEL="/mnt/share/weight/DeepSeek-V4.1-Flash"
+MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4.1-Flash}"
+QUANT="${QUANT:-deepseek_v4_fp8}"
 # DP=8 × EP=8：每个 rank 48 expert，对齐原始部署
 DP_SIZE=8
 
@@ -60,7 +61,6 @@ CMD=(
     --max-num-seqs 64
     --gpu-memory-utilization 0.92
     --block-size 128
-    --quantization deepseek_v4_fp8
     --trust-remote-code
     --tokenizer-mode deepseek_v41
     --tool-call-parser deepseek_v41
@@ -78,6 +78,9 @@ if [[ "$LOAD_FORMAT" == "bigtensorloader" ]]; then
     CMD+=(--model-loader-extra-config "{\"fast_restore\":true,\"checkpoint_path\":\"${READONLY_CKPT}\",\"verify\":\"none\",\"bulk_h2d\":true}")
 fi
 log_info "load_format=$LOAD_FORMAT"
+if [[ "$QUANT" != "none" ]]; then
+    CMD+=(--quantization "$QUANT")
+fi
 
 # 该模型在本环境 capture 阶段会崩在 "No device metadata submission is in flight"，
 # 与权重加载无关，但会让脚本永远等不到监听端口。问题 5 只关心「保存失败后服务是否

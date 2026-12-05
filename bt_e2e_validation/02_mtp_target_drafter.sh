@@ -17,7 +17,7 @@ kill_stale_vllm
 
 SHARED_CKPT="${SNAPSHOT_ROOT}/mtp_shared"
 mkdir -p "$SHARED_CKPT"
-MODEL="/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new"
+MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new}"
 LOG="${LOG_DIR}/02_mtp.log"
 HOST_IP="${HOST_IP}"   # 由 common.sh 自动探测本机 IP
 
