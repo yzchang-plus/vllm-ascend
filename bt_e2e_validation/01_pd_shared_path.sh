@@ -41,7 +41,7 @@ if [[ "$LOAD_FORMAT" != "bigtensorloader" ]]; then
 fi
 log_info "load_format=$LOAD_FORMAT bulk_h2d=$BULK_H2D"
 
-MODEL="/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new"
+MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new}"
 LOG="${LOG_DIR}/01_pd_${ROLE}.log"
 
 # ---- 启动前 dump ----

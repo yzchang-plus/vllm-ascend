@@ -18,7 +18,8 @@ show_vllm_processes
 kill_stale_vllm
 check_installation
 
-MODEL="/mnt/share/weight/DeepSeek-V4.1-Flash"
+MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4.1-Flash}"
+QUANT="${QUANT:-deepseek_v4_fp8}"
 ENGRAM_CKPT="${ENGRAM_CKPT:-${SNAPSHOT_ROOT}/engram_meta}"
 DP_SIZE=8
 BASE_PORT=10000
@@ -52,7 +53,6 @@ CMD=(
     --max-num-seqs 64
     --gpu-memory-utilization 0.92
     --block-size 128
-    --quantization deepseek_v4_fp8
     --enable-prefix-caching
     --trust-remote-code
     --tokenizer-mode deepseek_v41
@@ -68,6 +68,9 @@ CMD=(
     --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
     --cp-kv-cache-interleave-size 1
 )
+if [[ "$QUANT" != "none" ]]; then
+    CMD+=(--quantization "$QUANT")
+fi
 
 wait_for_save_completion() {
     local timeout="${BT_SAVE_TIMEOUT:-3600}"
