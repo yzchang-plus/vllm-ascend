@@ -2416,8 +2416,10 @@ def _validate_engram_config(vllm_config: VllmConfig) -> None:
         return
     load_format = vllm_config.load_config.load_format
     if engram_config is None:
-        # Do not auto-enable Engram merely because the HF config carries
-        # engram_layer_ids. An explicit config is retained and validated below.
+        # Upstream auto-infers EngramConfig from engram_layer_ids before
+        # platform validation runs; patch_engram_config.py skips that
+        # auto-inference for bigtensorloader so unconfigured runs keep the
+        # no-engram path. An explicit config is retained and validated below.
         if load_format == "bigtensorloader":
             return
         if (

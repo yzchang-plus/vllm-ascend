@@ -9,6 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
+# The BigTensorLoader auto-inference skip lives in the engram patch (it wraps
+# vLLM's resolver); importing it here runs the same code path as the engine.
+import vllm_ascend.patch.platform.patch_engram_config  # noqa: F401
+
 
 def test_engram_patch_is_noop_without_upstream_config(monkeypatch):
     original_import = builtins.__import__
