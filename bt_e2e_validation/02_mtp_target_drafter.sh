@@ -18,6 +18,20 @@ kill_stale_vllm
 SHARED_CKPT="${SNAPSHOT_ROOT}/mtp_shared"
 mkdir -p "$SHARED_CKPT"
 MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new}"
+# 模型族相关参数：默认沿用测试人员 DSV4-Flash 原始值；A3 上换 V4.1 权重时设 MODEL_FAMILY=v41
+# （V4.1 参照 04 脚本已验证的参数：tokenizer/parser=deepseek_v41、block-size=128、不启用 kv fp8）
+MODEL_FAMILY="${MODEL_FAMILY:-v4}"
+if [[ "$MODEL_FAMILY" == "v41" ]]; then
+    TOKENIZER_MODE="deepseek_v41"
+    PARSER="deepseek_v41"
+    BLOCK_SIZE="128"
+    KV_FLAGS=""
+else
+    TOKENIZER_MODE="deepseek_v4"
+    PARSER="deepseek_v4"
+    BLOCK_SIZE="32"
+    KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
+fi
 LOG="${LOG_DIR}/02_mtp.log"
 HOST_IP="${HOST_IP}"   # 由 common.sh 自动探测本机 IP
 
@@ -50,17 +64,15 @@ CMD=(
     --max-num-batched-tokens 2048
     --max-num-seqs 56
     --async-scheduling
-    --block-size 32
-    --kv-cache-dtype fp8
-    --attention-config '{"indexer_kv_dtype":"fp8"}'
+    --block-size "$BLOCK_SIZE"
+    $KV_FLAGS
     --no-enable-prefix-caching
-    --no-disable-hybrid-kv-cache-manager
     --load-format "$LOAD_FORMAT"
     --trust-remote-code
-    --tokenizer-mode deepseek_v4
-    --tool-call-parser deepseek_v4
+    --tokenizer-mode "$TOKENIZER_MODE"
+    --tool-call-parser "$PARSER"
     --enable-auto-tool-choice
-    --reasoning-parser deepseek_v4
+    --reasoning-parser "$PARSER"
     --gpu-memory-utilization 0.9
     --speculative-config '{"num_speculative_tokens":5,"method":"dspark","enforce_eager":false}'
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'

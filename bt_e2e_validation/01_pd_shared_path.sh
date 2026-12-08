@@ -42,6 +42,20 @@ fi
 log_info "load_format=$LOAD_FORMAT bulk_h2d=$BULK_H2D"
 
 MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new}"
+# 模型族相关参数：默认沿用测试人员 DSV4-Flash 原始值；A3 上换 V4.1 权重时设 MODEL_FAMILY=v41
+# （V4.1 参照 04 脚本已验证的参数：tokenizer/parser=deepseek_v41、block-size=128、不启用 kv fp8）
+MODEL_FAMILY="${MODEL_FAMILY:-v4}"
+if [[ "$MODEL_FAMILY" == "v41" ]]; then
+    TOKENIZER_MODE="deepseek_v41"
+    PARSER="deepseek_v41"
+    BLOCK_SIZE="128"
+    KV_FLAGS=""
+else
+    TOKENIZER_MODE="deepseek_v4"
+    PARSER="deepseek_v4"
+    BLOCK_SIZE="32"
+    KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
+fi
 LOG="${LOG_DIR}/01_pd_${ROLE}.log"
 
 # ---- 启动前 dump ----
@@ -103,17 +117,15 @@ build_cmd() {  # $1 = prefill | decode
         --max-num-batched-tokens "$MAX_TOKENS"
         --max-num-seqs "$MAX_SEQS"
         $ASYNC_FLAG
-        --block-size 32
-        --kv-cache-dtype fp8
-        --attention-config '{"indexer_kv_dtype":"fp8"}'
-        --no-disable-hybrid-kv-cache-manager
+        --block-size "$BLOCK_SIZE"
+        $KV_FLAGS
         --load-format "$LOAD_FORMAT"
         $LOADER_EXTRA_FLAG
         --trust-remote-code
-        --tokenizer-mode deepseek_v4
-        --tool-call-parser deepseek_v4
+        --tokenizer-mode "$TOKENIZER_MODE"
+        --tool-call-parser "$PARSER"
         --enable-auto-tool-choice
-        --reasoning-parser deepseek_v4
+        --reasoning-parser "$PARSER"
         --gpu-memory-utilization 0.9
         --speculative-config "{\"num_speculative_tokens\":5,\"method\":\"dspark\",\"enforce_eager\":${SPEC_ENFORCE_EAGER}}"
         $COMPILATION_FLAG
