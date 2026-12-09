@@ -70,17 +70,29 @@ count_fingerprint_dirs() {
     find "$dir" -maxdepth 1 -mindepth 1 -type d | wc -l
 }
 
+# ---- 端口是否监听：优先 ss；容器缺 ss 时退化为 bash 内建 /dev/tcp 探测 ----
+port_listening() {
+    local port="$1"
+    local host="${2:-${HOST_IP:-127.0.0.1}}"
+    if command -v ss >/dev/null 2>&1; then
+        ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE ":${port}$"
+        return
+    fi
+    # 部分 NPU 容器不带 iproute2（无 ss/ip/netstat），用 /dev/tcp 连接探测兜底
+    (exec 3<>"/dev/tcp/${host}/${port}") >/dev/null 2>&1
+}
+
 # ---- 等待进程监听端口（最长 N 秒）----
 wait_for_port() {
     local port="$1"
     local timeout="${2:-${BT_START_TIMEOUT:-1800}}"
     local elapsed=0
     while (( elapsed < timeout )); do
-        if ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE ":${port}$"; then
+        if port_listening "$port"; then
             return 0
         fi
         sleep 5
-        elapsed=$((elapsed + 5))
+        elapsed=$(( elapsed + 5 ))
     done
     return 1
 }
@@ -204,7 +216,7 @@ wait_for_dp_ports() {
         local -a still=()
         local p f
         for p in "${remaining[@]}"; do
-            if ! ss -lnt 2>/dev/null | awk '{print $4}' | grep -qE ":${p}$"; then
+            if ! port_listening "$p"; then
                 still+=("$p")
             fi
         done
