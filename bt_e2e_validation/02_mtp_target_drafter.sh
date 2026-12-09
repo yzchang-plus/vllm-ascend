@@ -99,6 +99,7 @@ if ! wait_for_dp_ports 4 10000; then
     fail "MTP 引擎启动失败"
 fi
 pass "MTP 引擎的所有 DP rank 均已监听"
+record_load_timing "02 mtp (fresh轮)" "${ENGINE_LOGS[0]}"
 
 log_info "等待 90s 让 target 和 drafter 快照都落地..."
 sleep 90
@@ -179,6 +180,8 @@ if (( RESTORE_COUNT < 2 )); then
     fail "第二次启动应至少 2 次 snapshot restore（target 和 drafter 各一次），实际 $RESTORE_COUNT"
 fi
 pass "第二次启动 target 和 drafter 各自命中 fast restore（$RESTORE_COUNT 次）"
+record_load_timing "02 mtp (restore轮)" "$RESTORE_LOG"
+compare_load_timing "02 mtp rank0 load_model" "${LOG_DIR}/02_mtp_rank0.log" "$RESTORE_LOG"
 
 kill_all_engines
 
