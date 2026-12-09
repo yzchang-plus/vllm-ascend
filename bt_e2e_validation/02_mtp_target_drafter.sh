@@ -32,6 +32,9 @@ else
     BLOCK_SIZE="32"
     KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
 fi
+# DP size 可覆盖：默认 4（测试人员原始 decode 拓扑）。A3 无显式 engram 配置时 engram 表按
+# DP 均分放设备侧，该模型 DP4 每 card 约 59GB 超出 61GB 卡容量，需 DP_SIZE=8（约 11.5GB/卡）。
+DP_SIZE="${DP_SIZE:-4}"
 LOG="${LOG_DIR}/02_mtp.log"
 HOST_IP="${HOST_IP}"   # 由 common.sh 自动探测本机 IP
 
@@ -51,7 +54,7 @@ log_info "启动前 fingerprint 子目录数: $BEFORE_COUNT"
 LOAD_FORMAT="${LOAD_FORMAT:-bigtensorloader}"
 CMD=(
     vllm serve
-    --data-parallel-size 4
+    --data-parallel-size "$DP_SIZE"
     --tensor-parallel-size 1
     --pipeline-parallel-size 1
     --prefill-context-parallel-size 1
@@ -76,7 +79,7 @@ CMD=(
     --gpu-memory-utilization 0.9
     --speculative-config '{"num_speculative_tokens":5,"method":"dspark","enforce_eager":false}'
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
-    --kv-transfer-config '{"kv_connector":"MooncakeHybridConnector","kv_role":"kv_consumer","kv_port":"30100","kv_load_failure_policy":"fail","engine_id":"1","kv_connector_extra_config":{"prefill":{"dp_size":1,"tp_size":1,"pp_size":1},"decode":{"dp_size":4,"tp_size":1,"pp_size":1}}}'
+    --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"kv_consumer\",\"kv_port\":\"30100\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"1\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DP_SIZE},\"tp_size\":1,\"pp_size\":1}}}"
     --additional-config '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":false},"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"recompute_scheduler_enable":true,"enable_shared_expert_dp":true,"combine_quant_mode":4}'
     --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
     --cp-kv-cache-interleave-size 1
@@ -88,10 +91,10 @@ fi
 log_info "load_format=$LOAD_FORMAT"
 
 # ---- 启动 4 个 DP rank 进程 ----
-start_dp_engines CMD "${LOG_DIR}/02_mtp" 4 "$HOST_IP" 10000
+start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" 10000
 
 # ---- 等待所有 rank 监听 ----
-if ! wait_for_dp_ports 4 10000; then
+if ! wait_for_dp_ports "$DP_SIZE" 10000; then
     for ENGINE_LOG in "${ENGINE_LOGS[@]}"; do
         show_log_excerpt "$ENGINE_LOG" "ERROR|Error|Traceback|FAILED" 3
     done
@@ -153,9 +156,9 @@ log_info "关闭引擎，做第二次启动以验证 fast restore 命中"
 kill_all_engines
 sleep 10
 
-start_dp_engines CMD "${LOG_DIR}/02_mtp" 4 "$HOST_IP" 10000 "_2nd"
+start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" 10000 "_2nd"
 
-if ! wait_for_dp_ports 4 10000; then
+if ! wait_for_dp_ports "$DP_SIZE" 10000; then
     for ENGINE_LOG in "${ENGINE_LOGS[@]}"; do
         show_log_excerpt "$ENGINE_LOG" "ERROR|Error|Traceback|FAILED" 3
     done
