@@ -35,6 +35,8 @@ fi
 # DP size 可覆盖：默认 4（测试人员原始 decode 拓扑）。A3 无显式 engram 配置时 engram 表按
 # DP 均分放设备侧，该模型 DP4 每 card 约 59GB 超出 61GB 卡容量，需 DP_SIZE=8（约 11.5GB/卡）。
 DP_SIZE="${DP_SIZE:-4}"
+# A5 原始配置为 4（MXFP）；A3 当前算子仅支持 0/2，验证时显式传 0。
+COMBINE_QUANT_MODE="${COMBINE_QUANT_MODE:-4}"
 LOG="${LOG_DIR}/02_mtp.log"
 HOST_IP="${HOST_IP}"   # 由 common.sh 自动探测本机 IP
 
@@ -80,7 +82,7 @@ CMD=(
     --speculative-config '{"num_speculative_tokens":5,"method":"dspark","enforce_eager":false}'
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
     --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"kv_consumer\",\"kv_port\":\"30100\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"1\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DP_SIZE},\"tp_size\":1,\"pp_size\":1}}}"
-    --additional-config '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":false},"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"recompute_scheduler_enable":true,"enable_shared_expert_dp":true,"combine_quant_mode":4}'
+    --additional-config "{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true,\"enable_static_kernel\":false},\"enable_cpu_binding\":true,\"multistream_overlap_shared_expert\":true,\"recompute_scheduler_enable\":true,\"enable_shared_expert_dp\":true,\"combine_quant_mode\":${COMBINE_QUANT_MODE}}"
     --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
     --cp-kv-cache-interleave-size 1
 )
