@@ -250,6 +250,14 @@ if grep -qE "snapshot save FAILED|snapshot background disk write FAILED|snapshot
 fi
 pass "无 FAILED 标记"
 
+# ---- 记录权重加载耗时：本脚本单轮；同一 checkpoint_path 连跑两次（第二次命中快照），
+# 两次记录会落在同一份 load_timing_summary.md 里形成 fresh/restore 对比 ----
+if grep -qE "snapshot restore" "${ENGINE_LOGS[@]}"; then
+    record_load_timing "01 pd-shared (restore轮)" "${ENGINE_LOGS[@]}"
+else
+    record_load_timing "01 pd-shared (fresh轮)" "${ENGINE_LOGS[@]}"
+fi
+
 # ---- 关闭引擎 ----
 kill_all_engines
 

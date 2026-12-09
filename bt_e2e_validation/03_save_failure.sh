@@ -159,6 +159,9 @@ else
     log_warn "推理请求返回异常: $RESPONSE"
 fi
 
+# ---- 记录权重加载耗时（fresh 轮：快照保存失败，走全量加载）----
+record_load_timing "03 save-failure (fresh轮)" "${ENGINE_LOGS[@]}"
+
 # ---- 关闭引擎 ----
 kill_all_engines
 

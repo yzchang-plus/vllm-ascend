@@ -97,6 +97,45 @@ wait_for_port() {
     return 1
 }
 
+# ---- 权重加载耗时：从引擎日志提取 model_runner 的 "Model loading took ... seconds" ----
+load_seconds() {  # $1 = 引擎日志
+    grep -m1 -oE "Model loading took [0-9.]+ GiB memory and [0-9.]+ seconds" "$1" 2>/dev/null \
+        | grep -oE "and [0-9.]+ seconds" | grep -oE "[0-9.]+"
+}
+
+# 记录一轮启动的加载耗时到 ${LOG_DIR}/load_timing_summary.md（$1=标签，其余=日志文件）
+record_load_timing() {
+    local label="$1"; shift
+    local f sec
+    {
+        echo ""
+        echo "### $label  ($(date '+%F %T'))"
+        for f in "$@"; do
+            [[ -f "$f" ]] || continue
+            sec=$(load_seconds "$f")
+            if [[ -n "$sec" ]]; then
+                echo "- $(basename "$f"): model load ${sec}s"
+            else
+                echo "- $(basename "$f"): 未找到 Model loading 行"
+            fi
+        done
+    } | tee -a "${LOG_DIR}/load_timing_summary.md"
+}
+
+# 对比 fresh 与 restore 两轮的加载耗时（$1=标签 $2=fresh日志 $3=restore日志）
+compare_load_timing() {
+    local label="$1" fresh_log="$2" restore_log="$3"
+    local fresh restore
+    fresh=$(load_seconds "$fresh_log")
+    restore=$(load_seconds "$restore_log")
+    if [[ -n "$fresh" && -n "$restore" ]]; then
+        python3 -c 'import sys; f,r=float(sys.argv[1]),float(sys.argv[2]); print(f"{sys.argv[3]}: fresh {f:.2f}s vs restore {r:.2f}s -> speedup {f/r:.2f}x")' \
+            "$fresh" "$restore" "$label" | tee -a "${LOG_DIR}/load_timing_summary.md"
+    else
+        echo "$label: 缺少耗时数据（fresh=${fresh:-无} restore=${restore:-无}）" | tee -a "${LOG_DIR}/load_timing_summary.md"
+    fi
+}
+
 # ---- 检查日志中是否含关键标记 ----
 check_log_contains() {
     local log_file="$1"

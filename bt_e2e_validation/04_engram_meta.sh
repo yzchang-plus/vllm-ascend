@@ -170,6 +170,7 @@ dump_snapshot_tree "$ENGRAM_CKPT" "fresh 保存后的快照"
 if ! check_inference "fresh"; then
     fail "fresh 启动后的 engram 推理验证失败"
 fi
+record_load_timing "04 engram (fresh轮)" "${FIRST_LOGS[0]}"
 
 log_info "关闭第一轮引擎，准备二次 restore"
 kill_all_engines
@@ -203,6 +204,8 @@ if grep -qE "snapshot restore failed|model params not in snapshot|OutOfMemoryErr
     fail "二次启动出现 restore 回退、覆盖校验异常或 OOM"
 fi
 pass "16 次 restore 全部完成，无回退、覆盖校验异常或 OOM"
+record_load_timing "04 engram (restore轮)" "${SECOND_LOGS[0]}"
+compare_load_timing "04 engram rank0 load_model" "${FIRST_LOGS[0]}" "${SECOND_LOGS[0]}"
 
 if ! check_inference "restore"; then
     fail "restore 后的 engram 推理验证失败"
