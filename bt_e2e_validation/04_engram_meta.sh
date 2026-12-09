@@ -22,6 +22,8 @@ MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4.1-Flash}"
 QUANT="${QUANT:-deepseek_v4_fp8}"
 ENGRAM_CKPT="${ENGRAM_CKPT:-${SNAPSHOT_ROOT}/engram_meta}"
 DP_SIZE=8
+# A5 原始配置为 4（MXFP）；A3 当前算子仅支持 0/2，验证时显式传 0。
+COMBINE_QUANT_MODE="${COMBINE_QUANT_MODE:-4}"
 BASE_PORT=10000
 LOG_PREFIX="${LOG_DIR}/04_engram"
 mkdir -p "$ENGRAM_CKPT"
@@ -62,7 +64,7 @@ CMD=(
     --engram-config '{"cpu_offload":true,"dp_shared_memory":true}'
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
     --speculative-config '{"method":"dspark","num_speculative_tokens":5,"enforce_eager":false}'
-    --additional-config '{"enable_cpu_binding":true,"multistream_engram_overlap":true,"multistream_overlap_shared_expert":true,"multistream_dsv4_dsa_overlap":true,"combine_quant_mode":0,"scheduler_config":{"recompute_scheduler_enable":true}}'
+    --additional-config "{\"enable_cpu_binding\":true,\"multistream_engram_overlap\":true,\"multistream_overlap_shared_expert\":true,\"multistream_dsv4_dsa_overlap\":true,\"combine_quant_mode\":${COMBINE_QUANT_MODE},\"scheduler_config\":{\"recompute_scheduler_enable\":true}}"
     --kv-transfer-config '{"kv_connector":"MultiConnector","kv_role":"kv_consumer","kv_load_failure_policy":"fail","engine_id":"1","kv_connector_extra_config":{"connectors":[{"kv_connector":"MooncakeHybridConnector","kv_role":"kv_consumer","kv_port":"27010","kv_connector_extra_config":{"prefill":{"dp_size":8,"tp_size":1,"pp_size":1},"decode":{"dp_size":8,"tp_size":1,"pp_size":1}}},{"kv_connector":"AscendStoreConnector","kv_role":"kv_consumer","kv_connector_extra_config":{"backend":"memcache","lookup_rpc_port":"1","use_layerwise":false}}]}}'
     --enable-scale-out
     --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status

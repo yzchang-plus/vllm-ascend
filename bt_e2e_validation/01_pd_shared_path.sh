@@ -45,6 +45,8 @@ MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new}"
 # 模型族相关参数：默认沿用测试人员 DSV4-Flash 原始值；A3 上换 V4.1 权重时设 MODEL_FAMILY=v41
 # （V4.1 参照 04 脚本已验证的参数：tokenizer/parser=deepseek_v41、block-size=128、不启用 kv fp8）
 MODEL_FAMILY="${MODEL_FAMILY:-v4}"
+# A5 原始配置为 4（MXFP）；A3 当前算子仅支持 0/2，验证时显式传 0。
+COMBINE_QUANT_MODE="${COMBINE_QUANT_MODE:-4}"
 if [[ "$MODEL_FAMILY" == "v41" ]]; then
     TOKENIZER_MODE="deepseek_v41"
     PARSER="deepseek_v41"
@@ -94,7 +96,7 @@ build_cmd() {  # $1 = prefill | decode
         PCP=1
         MAX_SEQS=56
         MAX_TOKENS=1024
-        ADDITIONAL_CFG='{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":false},"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"recompute_scheduler_enable":true,"enable_shared_expert_dp":true,"combine_quant_mode":4}'
+        ADDITIONAL_CFG="{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true,\"enable_static_kernel\":false},\"enable_cpu_binding\":true,\"multistream_overlap_shared_expert\":true,\"recompute_scheduler_enable\":true,\"enable_shared_expert_dp\":true,\"combine_quant_mode\":${COMBINE_QUANT_MODE}}"
         ENFORCE_EAGER_FLAG=""
         SPEC_ENFORCE_EAGER="false"
         COMPILATION_FLAG='--compilation-config {"cudagraph_mode":"FULL_DECODE_ONLY"}'
