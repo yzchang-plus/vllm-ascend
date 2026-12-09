@@ -346,15 +346,19 @@ kill_all_engines() {
     for pid in "${ENGINE_PIDS[@]}"; do
         kill_engine "$pid"
     done
-    # 兜底：kill -KILL 杀掉引擎父进程后，vllm 的 worker 子进程可能被
-    # re-parent 到 PID 1，不在上面的后代树里，残留后会占住 NPU 显存
-    # （npu-smi 里显示为 VLLMWorker_*，几十 GB 不释放）。按进程名补杀一次。
-    local orphan
-    orphan=$(ps -ef | awk '/VLLM(WORKER)?[:_]/ && !/awk/ {print $2}')
-    if [[ -n "$orphan" ]]; then
-        log_info "补杀残留 worker 进程: $(echo $orphan | tr '\n' ' ')"
-        echo "$orphan" | xargs -r kill -9 2>/dev/null || true
-        sleep 3
+    if [[ -z "${BT_DEVICES:-}" ]]; then
+        # 独占机器兜底：kill -KILL 杀掉引擎父进程后，worker 可能被 re-parent
+        # 到 PID 1，不在上面的后代树里，按进程名补杀一次。
+        local orphan
+        orphan=$(ps -ef | awk '/VLLM(WORKER)?[:_]/ && !/awk/ {print $2}')
+        if [[ -n "$orphan" ]]; then
+            log_info "补杀残留 worker 进程: $(echo $orphan | tr '\n' ' ')"
+            echo "$orphan" | xargs -r kill -9 2>/dev/null || true
+            sleep 3
+        fi
+    else
+        # 显式选卡通常用于共享机器，全局按进程名清理会误杀其它卡的部署。
+        log_info "显式指定 BT_DEVICES，仅清理本脚本启动的进程组"
     fi
 }
 
