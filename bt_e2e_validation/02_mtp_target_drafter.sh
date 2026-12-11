@@ -38,6 +38,12 @@ KV_FLAGS="${KV_FLAGS-$DEFAULT_KV_FLAGS}"
 # DP size 可覆盖：默认 4（测试人员原始 decode 拓扑）。A3 无显式 engram 配置时 engram 表按
 # DP 均分放设备侧，该模型 DP4 每 card 约 59GB 超出 61GB 卡容量，需 DP_SIZE=8（约 11.5GB/卡）。
 DP_SIZE="${DP_SIZE:-4}"
+# 端口可覆盖：与其他场景（如 01）并行运行时必须错开，否则 API / DP rpc /
+# torch.distributed / KV 传输端口互相冲突，端口探测也会串场。
+# 独占机器时保持测试人员原始值：API 10000 起、rpc 12325、kv 30100。
+BASE_PORT="${BT_BASE_PORT:-10000}"
+RPC_PORT="${BT_RPC_PORT:-12325}"
+KV_PORT="${BT_KV_PORT:-30100}"
 # A5 原始配置为 4（MXFP）；A3 当前算子仅支持 0/2，验证时显式传 0。
 COMBINE_QUANT_MODE="${COMBINE_QUANT_MODE:-4}"
 LOG="${LOG_DIR}/02_mtp.log"
@@ -52,7 +58,7 @@ BEFORE_COUNT=$(count_fingerprint_dirs "$SHARED_CKPT")
 log_info "启动前 fingerprint 子目录数: $BEFORE_COUNT"
 
 # ---- 严格复制测试人员 decode 端原始命令（w4a4c8 + dsv4 + DP=4），仅改 checkpoint_path ----
-# NodeManager 实际行为：DP=4 用 4 个独立 vllm serve（rank 0..3，端口 10000/10002/10004/10006）
+# NodeManager 实际行为：DP=4 用 4 个独立 vllm serve（rank 0..3，端口 BASE_PORT 起步长 2）
 # 默认走 bigtensorloader；LOAD_FORMAT=auto 可做 A/B 对照，用默认加载器跑同一模型，
 # 用来区分「快照恢复引入的问题」和「模型/量化配置本身的问题」。
 # （必须在 CMD 数组展开前赋默认值：set -u 下引用未定义变量会直接中止脚本。）
@@ -63,7 +69,7 @@ CMD=(
     --tensor-parallel-size 1
     --pipeline-parallel-size 1
     --prefill-context-parallel-size 1
-    --data-parallel-rpc-port 12325
+    --data-parallel-rpc-port "$RPC_PORT"
     --served-model-name dsv4
     --model "$MODEL"
     --seed 1024
@@ -84,7 +90,7 @@ CMD=(
     --gpu-memory-utilization 0.9
     --speculative-config '{"num_speculative_tokens":5,"method":"dspark","enforce_eager":false}'
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
-    --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"kv_consumer\",\"kv_port\":\"30100\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"1\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DP_SIZE},\"tp_size\":1,\"pp_size\":1}}}"
+    --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"kv_consumer\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"1\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DP_SIZE},\"tp_size\":1,\"pp_size\":1}}}"
     --additional-config "{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true,\"enable_static_kernel\":false},\"enable_cpu_binding\":true,\"multistream_overlap_shared_expert\":true,\"recompute_scheduler_enable\":true,\"enable_shared_expert_dp\":true,\"combine_quant_mode\":${COMBINE_QUANT_MODE}}"
     --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
     --cp-kv-cache-interleave-size 1
@@ -96,10 +102,10 @@ fi
 log_info "load_format=$LOAD_FORMAT"
 
 # ---- 启动 4 个 DP rank 进程 ----
-start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" 10000
+start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" "$BASE_PORT"
 
 # ---- 等待所有 rank 监听 ----
-if ! wait_for_dp_ports "$DP_SIZE" 10000; then
+if ! wait_for_dp_ports "$DP_SIZE" "$BASE_PORT"; then
     for ENGINE_LOG in "${ENGINE_LOGS[@]}"; do
         show_log_excerpt "$ENGINE_LOG" "ERROR|Error|Traceback|FAILED" 3
     done
@@ -161,9 +167,9 @@ log_info "关闭引擎，做第二次启动以验证 fast restore 命中"
 kill_all_engines
 sleep 10
 
-start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" 10000 "_2nd"
+start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" "$BASE_PORT" "_2nd"
 
-if ! wait_for_dp_ports "$DP_SIZE" 10000; then
+if ! wait_for_dp_ports "$DP_SIZE" "$BASE_PORT"; then
     for ENGINE_LOG in "${ENGINE_LOGS[@]}"; do
         show_log_excerpt "$ENGINE_LOG" "ERROR|Error|Traceback|FAILED" 3
     done

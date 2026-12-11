@@ -65,7 +65,7 @@ bash 99_cleanup.sh
 
 1. **正常结束**：每个脚本验证完成后自动 `kill_engine` 停止引擎进程组（含 DP worker）。
 2. **异常/中断兜底**：脚本安装 `EXIT/INT/TERM` trap，Ctrl+C 或失败退出时自动清理本次启动的引擎。
-3. **跨次运行残留**：启动的 PID 会记录到 `${LOG_DIR}/bt_e2e_engine.pid`，下次运行同一脚本开始时自动清理上次残留；`99_cleanup.sh` 也会处理。
+3. **跨次运行残留**：启动的 PID 会记录到 `${LOG_DIR}/bt_e2e_engine.<脚本名>.pid`（每个脚本独立），下次运行同一脚本开始时自动清理上次残留；`99_cleanup.sh` 也会处理所有场景的 pidfile。不同场景可以并行运行，但 NPU 卡和端口必须错开。
 
 注意：清理**只针对本目录脚本记录的 PID**（pidfile 精确匹配），不会 `pkill` 掉机器上其他人或测试人员自己的部署。
 

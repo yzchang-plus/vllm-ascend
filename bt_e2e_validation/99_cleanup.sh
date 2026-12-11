@@ -17,7 +17,7 @@ fi
 
 # 先清理残留引擎进程，再删目录
 show_vllm_processes
-kill_stale_vllm
+kill_stale_vllm_all
 
 if [[ -d "$SNAPSHOT_ROOT" ]]; then
     log_info "删除 $SNAPSHOT_ROOT"
