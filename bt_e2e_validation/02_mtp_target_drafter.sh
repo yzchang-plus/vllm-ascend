@@ -25,13 +25,16 @@ if [[ "$MODEL_FAMILY" == "v41" ]]; then
     TOKENIZER_MODE="deepseek_v41"
     PARSER="deepseek_v41"
     BLOCK_SIZE="128"
-    KV_FLAGS=""
+    DEFAULT_KV_FLAGS=""
 else
     TOKENIZER_MODE="deepseek_v4"
     PARSER="deepseek_v4"
     BLOCK_SIZE="32"
-    KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
+    DEFAULT_KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
 fi
+# KV_FLAGS 可覆盖：A3 不支持 FP8 attention，带 kv fp8 启动会触发平台层硬断言（VllmConfig 校验失败），
+# 在 A3 上跑 v4 权重时传 KV_FLAGS= 置空。
+KV_FLAGS="${KV_FLAGS-$DEFAULT_KV_FLAGS}"
 # DP size 可覆盖：默认 4（测试人员原始 decode 拓扑）。A3 无显式 engram 配置时 engram 表按
 # DP 均分放设备侧，该模型 DP4 每 card 约 59GB 超出 61GB 卡容量，需 DP_SIZE=8（约 11.5GB/卡）。
 DP_SIZE="${DP_SIZE:-4}"
