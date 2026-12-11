@@ -161,9 +161,10 @@ show_log_excerpt() {
 
 # ---- 引擎进程记录：用于本次清理与脚本中断后的残留清理 ----
 # ENGINE_PIDS: 本次运行启动的 PID（退出 trap 使用）
-# ENGINE_PIDFILE: 持久化 PID，供下次运行清理上次被 Ctrl+C 中断的残留
+# ENGINE_PIDFILE: 持久化 PID，供下次运行清理上次被 Ctrl+C 中断的残留。
+# 按场景脚本名区分：不同场景并行运行时，各自只清理自己记录的引擎。
 ENGINE_PIDS=()
-ENGINE_PIDFILE="${LOG_DIR}/bt_e2e_engine.pid"
+ENGINE_PIDFILE="${LOG_DIR}/bt_e2e_engine.$(basename "${BASH_SOURCE[1]:-common}" .sh).pid"
 
 record_engine_pid() {
     local pid="$1"
@@ -217,7 +218,8 @@ start_dp_engines() {
         # 但 EP 的 HCCL process group 初始化走的是 torch.distributed 标准路径，必须读
         # 到 MASTER_ADDR / MASTER_PORT / WORLD_SIZE / RANK / LOCAL_RANK。NodeManager 起
         # 进程时这些环境变量由调度层注入，我们手工起必须自己补。
-        # MASTER_PORT 用 dp_size * 1000 + 9000 避免跟服务端口/DP rpc port 冲突。
+        # MASTER_PORT 用 dp_size * 1000 + 9000 避免跟服务端口/DP rpc port 冲突；
+        # 并行跑多个场景时用 BT_MASTER_PORT 错开。
         #
         # 引擎子进程内禁用 http(s) 代理：本机镜像设了 http_proxy 用于 git 拉取，但引擎
         # 的 API server bind / DP 内部 RPC / HCCL 初始化若走代理解析本机地址，会以
@@ -230,7 +232,7 @@ start_dp_engines() {
             -u all_proxy -u ALL_PROXY \
             NO_PROXY="localhost,127.0.0.1,${host},${HOST_IP},172.27.8.193,174.27.1.19,141.61.33.11,141.61.33.19" \
             no_proxy="localhost,127.0.0.1,${host},${HOST_IP},172.27.8.193,174.27.1.19,141.61.33.11,141.61.33.19" \
-        MASTER_ADDR="$host" MASTER_PORT=$((dp_size * 1000 + 9000)) \
+        MASTER_ADDR="$host" MASTER_PORT="${BT_MASTER_PORT:-$((dp_size * 1000 + 9000))}" \
         WORLD_SIZE="$dp_size" RANK="$rank" LOCAL_RANK="$rank" \
         HCCL_BUFFSIZE="${HCCL_BUFFSIZE:-1024}" \
         ASCEND_RT_VISIBLE_DEVICES="${devices[rank]}" ASCEND_DEVICE_ID=0 \
@@ -392,6 +394,18 @@ kill_stale_vllm() {
     if (( cleaned == 0 )); then
         log_info "未发现上次运行的残留引擎进程"
     fi
+}
+
+# ---- 清理所有场景脚本留下的残留引擎（逐个场景的 pidfile 清理）----
+kill_stale_vllm_all() {
+    local f
+    local saved_pidfile="$ENGINE_PIDFILE"
+    for f in "${LOG_DIR}"/bt_e2e_engine*.pid; do
+        [[ -f "$f" ]] || continue
+        ENGINE_PIDFILE="$f"
+        kill_stale_vllm
+    done
+    ENGINE_PIDFILE="$saved_pidfile"
 }
 
 # ---- 注册退出/中断兜底清理 ----
