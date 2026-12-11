@@ -51,13 +51,16 @@ if [[ "$MODEL_FAMILY" == "v41" ]]; then
     TOKENIZER_MODE="deepseek_v41"
     PARSER="deepseek_v41"
     BLOCK_SIZE="128"
-    KV_FLAGS=""
+    DEFAULT_KV_FLAGS=""
 else
     TOKENIZER_MODE="deepseek_v4"
     PARSER="deepseek_v4"
     BLOCK_SIZE="32"
-    KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
+    DEFAULT_KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
 fi
+# KV_FLAGS 可覆盖：A3 不支持 FP8 attention，带 kv fp8 启动会触发平台层硬断言（VllmConfig 校验失败），
+# 在 A3 上跑 v4 权重时传 KV_FLAGS= 置空。
+KV_FLAGS="${KV_FLAGS-$DEFAULT_KV_FLAGS}"
 LOG="${LOG_DIR}/01_pd_${ROLE}.log"
 
 # ---- 启动前 dump ----
