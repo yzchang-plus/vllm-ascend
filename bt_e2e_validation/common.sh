@@ -445,3 +445,48 @@ check_installation() {
     python -c "import vllm_ascend; print('vllm_ascend:', vllm_ascend.__file__)"
     log_warn "请确认上面打印的路径指向当前包含修复的源码目录（应为 editable 安装）"
 }
+
+# ---- 确认 vllm_ascend 的模型注册插件已生效 ----
+# DeepSeek V4/V4.1 的 NPU 实现靠 general plugin（ascend_model）覆盖上游的同名架构。
+# 插件未生效时引擎会退回上游的 CUDA 实现，启动后才报
+# "DeepseekV4 attention requires a CUDA device" 或 "architectures [...] are not supported"。
+# 这里在启动引擎前用同样的入口点和环境变量自检一次，未生效直接给出原因。
+check_model_plugin() {
+    python - <<'PY'
+import importlib.metadata as md
+import os
+import traceback
+
+allowed = os.environ.get("VLLM_PLUGINS")
+eps = [e.name for e in md.entry_points(group="vllm.general_plugins")]
+print("VLLM_PLUGINS =", repr(allowed))
+print("vllm.general_plugins =", eps)
+
+from vllm.plugins import load_general_plugins
+
+load_general_plugins()
+
+from vllm.model_executor.models.registry import ModelRegistry
+
+if "DeepseekV41DSparkModel" in ModelRegistry.get_supported_archs():
+    reg = getattr(ModelRegistry, "models", {}).get("DeepseekV4ForCausalLM")
+    print("DeepseekV4ForCausalLM ->", getattr(reg, "module_name", type(reg).__name__))
+    print("PLUGIN OK")
+    raise SystemExit(0)
+
+print("PLUGIN MISSING: ascend_model 插件未生效，引擎会退回上游 CUDA 实现")
+if allowed is not None and "ascend_model" not in allowed.split(","):
+    print("原因: VLLM_PLUGINS 是插件白名单，未包含 ascend_model。执行 unset VLLM_PLUGINS 后重跑")
+elif "ascend_model" not in eps:
+    print("原因: 安装元数据缺少 ascend_model 入口点。在仓库目录执行 pip install -e . --no-deps 后重跑")
+else:
+    print("原因: ascend_model 加载时抛出异常，堆栈如下:")
+    try:
+        import vllm_ascend
+
+        vllm_ascend.register_model()
+    except Exception:
+        traceback.print_exc()
+raise SystemExit(1)
+PY
+}

@@ -16,6 +16,8 @@ source "$SCRIPT_DIR/common.sh"
 install_cleanup_trap
 show_vllm_processes
 kill_stale_vllm
+# 插件未生效时直接失败，避免启动引擎后才报 CUDA / 架构错误
+check_model_plugin || fail "vllm_ascend 模型注册插件未生效（原因见上方 PLUGIN MISSING 输出）"
 
 MODEL="${MODEL:-/home/cyz/weights/DeepSeek-V4.1-Flash-1017-w4a8}"
 QUANT="${QUANT:-none}"
