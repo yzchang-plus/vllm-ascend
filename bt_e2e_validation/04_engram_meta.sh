@@ -17,6 +17,8 @@ install_cleanup_trap
 show_vllm_processes
 kill_stale_vllm
 check_installation
+# 插件未生效时直接失败，避免启动引擎后才报 CUDA / 架构错误
+check_model_plugin || fail "vllm_ascend 模型注册插件未生效（原因见上方 PLUGIN MISSING 输出）"
 
 MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4.1-Flash}"
 QUANT="${QUANT:-deepseek_v4_fp8}"

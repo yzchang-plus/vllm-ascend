@@ -28,7 +28,7 @@ echo "git head  : $(git -C "$REPO_DIR" log -1 --oneline 2>/dev/null || echo '?')
 echo "git status: $(git -C "$REPO_DIR" status --porcelain 2>/dev/null | head -5)"
 
 hdr "环境变量"
-for v in HCCL_BUFFSIZE http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY SNAPSHOT_ROOT LOAD_FORMAT BT_START_TIMEOUT BT_DEVICES; do
+for v in VLLM_PLUGINS HCCL_BUFFSIZE http_proxy https_proxy HTTP_PROXY HTTPS_PROXY all_proxy ALL_PROXY no_proxy NO_PROXY SNAPSHOT_ROOT LOAD_FORMAT BT_START_TIMEOUT BT_DEVICES; do
     echo "$v=${!v-<unset>}"
 done
 
