@@ -11,10 +11,10 @@
 #   跨机（原设计）：
 #     work-19: bash 01_pd_shared_path.sh prefill
 #     work-11: bash 01_pd_shared_path.sh decode
-#   小模型快速通道（A3 共享机器推荐）：MODEL_FAMILY=qwen3 + 本地 Qwen3-8B，
-#     prefill 1 张卡 + decode 2 张卡即可完整验证 kv_role 指纹隔离：
-#     MODEL=/home/cyz/weights/Qwen3-8B MODEL_FAMILY=qwen3 DECODE_DP=2 PREFILL_PCP=1 \
-#       BT_PREFILL_DEVICES=0 BT_DEVICES="1 2" bash 01_pd_shared_path.sh both
+#   小模型快速通道（A3 共享机器推荐）：MODEL_FAMILY=qwen3 + 本地 Qwen3-8B-W8A8，
+#     prefill 1 张卡 + decode 1 张卡即可完整验证 kv_role 指纹隔离：
+#     MODEL=/home/cyz/weights/Qwen3-8B-W8A8 MODEL_FAMILY=qwen3 QUANT=ascend PREFILL_PCP=1 \
+#       BT_PREFILL_DEVICES=0 BT_DEVICES="1" bash 01_pd_shared_path.sh both
 #
 # 退出码：0=PASS，非 0=FAIL
 
@@ -60,6 +60,12 @@ COMBINE_QUANT_MODE="${COMBINE_QUANT_MODE:-4}"
 # 需 DECODE_DP=8 PREFILL_PCP=8（prefill 8 张卡 + decode 8 张卡，共 16 张）。
 DECODE_DP="${DECODE_DP:-4}"
 PREFILL_PCP="${PREFILL_PCP:-4}"
+if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+    # 进程内 DP 下父进程（dp=组大小）与每个 EngineCore（dp=1）对 extra config 的
+    # dp_size 校验期望不同，check_kv_extra_config 无法同时满足，decode 固定单卡
+    # 单进程；多 rank 写同一指纹目录的场景已由 DeepSeek 场景（external DP8）覆盖。
+    DECODE_DP=1
+fi
 if [[ "$MODEL_FAMILY" == "v41" ]]; then
     TOKENIZER_MODE="deepseek_v41"
     PARSER="deepseek_v41"
