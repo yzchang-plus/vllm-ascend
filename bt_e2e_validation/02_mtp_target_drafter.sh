@@ -28,17 +28,29 @@ if [[ "$MODEL_FAMILY" == "v41" ]]; then
     PARSER="deepseek_v41"
     BLOCK_SIZE="128"
     DEFAULT_KV_FLAGS=""
+    # V4.1 官方部署配置：engram 表放主机内存。A3 上 24 个 engram head 无法均分到 8 个 rank，
+    # 留在设备侧每卡约占 11.5GB，叠加 dspark draft 权重后显存放不下 KV cache。
+    DEFAULT_ENGRAM_FLAGS='--engram-config {"cpu_offload":true,"dp_shared_memory":true}'
+    DEFAULT_MAX_TOKENS="432"
+    DEFAULT_GPU_UTIL="0.95"
 else
     TOKENIZER_MODE="deepseek_v4"
     PARSER="deepseek_v4"
     BLOCK_SIZE="32"
     DEFAULT_KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
+    DEFAULT_ENGRAM_FLAGS=""
+    DEFAULT_MAX_TOKENS="2048"
+    DEFAULT_GPU_UTIL="0.9"
 fi
 # KV_FLAGS 可覆盖：A3 不支持 FP8 attention，带 kv fp8 启动会触发平台层硬断言（VllmConfig 校验失败），
 # 在 A3 上跑 v4 权重时传 KV_FLAGS= 置空。
 KV_FLAGS="${KV_FLAGS-$DEFAULT_KV_FLAGS}"
-# DP size 可覆盖：默认 4（测试人员原始 decode 拓扑）。A3 无显式 engram 配置时 engram 表按
-# DP 均分放设备侧，该模型 DP4 每 card 约 59GB 超出 61GB 卡容量，需 DP_SIZE=8（约 11.5GB/卡）。
+ENGRAM_FLAGS="${ENGRAM_FLAGS-$DEFAULT_ENGRAM_FLAGS}"
+MAX_TOKENS="${MAX_TOKENS:-$DEFAULT_MAX_TOKENS}"
+GPU_UTIL="${GPU_UTIL:-$DEFAULT_GPU_UTIL}"
+# 批量 H2D 恢复会占用大块主机锁页内存，主机内存紧张时用 BT_BULK_H2D=false 改为逐张量恢复。
+BULK_H2D="${BT_BULK_H2D:-true}"
+# DP size 可覆盖：默认 4（测试人员原始 decode 拓扑）。A3（64GB 卡）上权重至少需要 8 路切分，用 DP_SIZE=8。
 DP_SIZE="${DP_SIZE:-4}"
 # 端口可覆盖：与其他场景（如 01）并行运行时必须错开，否则 API / DP rpc /
 # torch.distributed / KV 传输端口互相冲突，端口探测也会串场。
@@ -77,11 +89,12 @@ CMD=(
     --seed 1024
     --enable-expert-parallel
     --max-model-len 1048576
-    --max-num-batched-tokens 2048
+    --max-num-batched-tokens "$MAX_TOKENS"
     --max-num-seqs 56
     --async-scheduling
     --block-size "$BLOCK_SIZE"
     $KV_FLAGS
+    $ENGRAM_FLAGS
     --no-enable-prefix-caching
     --load-format "$LOAD_FORMAT"
     --trust-remote-code
@@ -89,7 +102,7 @@ CMD=(
     --tool-call-parser "$PARSER"
     --enable-auto-tool-choice
     --reasoning-parser "$PARSER"
-    --gpu-memory-utilization 0.9
+    --gpu-memory-utilization "$GPU_UTIL"
     --speculative-config '{"num_speculative_tokens":5,"method":"dspark","enforce_eager":false}'
     --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
     --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"kv_consumer\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"1\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DP_SIZE},\"tp_size\":1,\"pp_size\":1}}}"
@@ -99,7 +112,7 @@ CMD=(
 )
 
 if [[ "$LOAD_FORMAT" == "bigtensorloader" ]]; then
-    CMD+=(--model-loader-extra-config "{\"fast_restore\":true,\"checkpoint_path\":\"${SHARED_CKPT}\",\"verify\":\"none\",\"bulk_h2d\":true}")
+    CMD+=(--model-loader-extra-config "{\"fast_restore\":true,\"checkpoint_path\":\"${SHARED_CKPT}\",\"verify\":\"none\",\"bulk_h2d\":${BULK_H2D}}")
 fi
 log_info "load_format=$LOAD_FORMAT"
 
