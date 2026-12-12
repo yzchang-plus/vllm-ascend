@@ -6,6 +6,8 @@
 # 用法：
 #   单机（8 卡，推荐）：bash 01_pd_shared_path.sh both
 #     prefill 用 NPU 0-3（PCP4），decode 用 NPU 4-7（DP4），API 端口错开。
+#     A3（64GB 卡）跑 V4-Flash 需 16 张卡：DECODE_DP=8 PREFILL_PCP=8，
+#     prefill 用 8 张卡，decode 用另外 8 张卡。
 #   跨机（原设计）：
 #     work-19: bash 01_pd_shared_path.sh prefill
 #     work-11: bash 01_pd_shared_path.sh decode
@@ -49,6 +51,11 @@ MODEL="${MODEL:-/mnt/share/weight/DeepSeek-V4-Flash-0731-w4a4c8-new}"
 MODEL_FAMILY="${MODEL_FAMILY:-v4}"
 # A5 原始配置为 4（MXFP）；A3 当前算子仅支持 0/2，验证时显式传 0。
 COMBINE_QUANT_MODE="${COMBINE_QUANT_MODE:-4}"
+# decode 的 DP 数、prefill 的 PCP 数可覆盖：A5（96GB 卡）沿用测试人员原始值 4/4；
+# A3（64GB 卡）上 V4-Flash 权重需至少 8 路切分，否则每卡权重约 57GB 放不下 KV cache，
+# 需 DECODE_DP=8 PREFILL_PCP=8（prefill 8 张卡 + decode 8 张卡，共 16 张）。
+DECODE_DP="${DECODE_DP:-4}"
+PREFILL_PCP="${PREFILL_PCP:-4}"
 if [[ "$MODEL_FAMILY" == "v41" ]]; then
     TOKENIZER_MODE="deepseek_v41"
     PARSER="deepseek_v41"
@@ -84,7 +91,7 @@ build_cmd() {  # $1 = prefill | decode
         ENGINE_ID="3"
         HOST="$HOST_IP"
         DP=1
-        PCP=4
+        PCP="$PREFILL_PCP"
         MAX_SEQS=16
         MAX_TOKENS=8192
         ADDITIONAL_CFG='{"enable_cpu_binding":true,"enable_fused_mc2":0,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":true}'
@@ -97,7 +104,7 @@ build_cmd() {  # $1 = prefill | decode
         KV_PORT="30100"
         ENGINE_ID="1"
         HOST="${HOST_IP}"
-        DP=4
+        DP="$DECODE_DP"
         PCP=1
         MAX_SEQS=56
         MAX_TOKENS=1024
@@ -136,7 +143,7 @@ build_cmd() {  # $1 = prefill | decode
         --gpu-memory-utilization 0.9
         --speculative-config "{\"num_speculative_tokens\":5,\"method\":\"dspark\",\"enforce_eager\":${SPEC_ENFORCE_EAGER}}"
         $COMPILATION_FLAG
-        --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"${ENGINE_ID}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":4,\"tp_size\":1,\"pp_size\":1}}}"
+        --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"${ENGINE_ID}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DECODE_DP},\"tp_size\":1,\"pp_size\":1}}}"
         --additional-config "$ADDITIONAL_CFG"
         --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
         --cp-kv-cache-interleave-size 1
@@ -167,15 +174,15 @@ launch_prefill() {
 launch_decode() {  # $1 = from_both 时默认 BT_DEVICES="4 5 6 7"
     build_cmd decode
     if [[ "${1:-}" == "from_both" ]]; then
-        BT_DEVICES="${BT_DEVICES:-4 5 6 7}" start_dp_engines CMD "${LOG_DIR}/01_pd_decode" 4 "$HOST_IP" 20000
+        BT_DEVICES="${BT_DEVICES:-4 5 6 7}" start_dp_engines CMD "${LOG_DIR}/01_pd_decode" "$DECODE_DP" "$HOST_IP" 20000
     else
-        start_dp_engines CMD "${LOG_DIR}/01_pd_decode" 4 "$HOST_IP" 20000
+        start_dp_engines CMD "${LOG_DIR}/01_pd_decode" "$DECODE_DP" "$HOST_IP" 20000
     fi
 }
 
 # ---- 等待所有 API 端口启动（默认 BT_START_TIMEOUT=1800s）----
 wait_prefill_ready() { wait_for_port 10000; }
-wait_decode_ready() { wait_for_dp_ports 4 20000; }
+wait_decode_ready() { wait_for_dp_ports "$DECODE_DP" 20000; }
 
 ENGINE_LOGS=()
 STARTUP_OK=0
