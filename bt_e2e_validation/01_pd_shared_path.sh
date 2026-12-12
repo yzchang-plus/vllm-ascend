@@ -11,6 +11,10 @@
 #   跨机（原设计）：
 #     work-19: bash 01_pd_shared_path.sh prefill
 #     work-11: bash 01_pd_shared_path.sh decode
+#   小模型快速通道（A3 共享机器推荐）：MODEL_FAMILY=qwen3 + 本地 Qwen3-8B，
+#     prefill 1 张卡 + decode 2 张卡即可完整验证 kv_role 指纹隔离：
+#     MODEL=/home/cyz/weights/Qwen3-8B MODEL_FAMILY=qwen3 DECODE_DP=2 PREFILL_PCP=1 \
+#       BT_PREFILL_DEVICES=0 BT_DEVICES="1 2" bash 01_pd_shared_path.sh both
 #
 # 退出码：0=PASS，非 0=FAIL
 
@@ -63,6 +67,14 @@ if [[ "$MODEL_FAMILY" == "v41" ]]; then
     DEFAULT_KV_FLAGS=""
     # V4.1 官方部署配置：engram 表放主机内存；留在设备侧时 A3 每卡约占 11.5GB，显存放不下 KV cache。
     DEFAULT_ENGRAM_FLAGS='--engram-config {"cpu_offload":true,"dp_shared_memory":true}'
+elif [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+    # 小模型快速通道：本地 Qwen3-8B（dense bf16 约 16GB）。P/D 同模型同路径、不同 kv_role，
+    # 与原始场景完全等价地覆盖问题 1 的指纹隔离逻辑。
+    TOKENIZER_MODE=""
+    PARSER=""
+    BLOCK_SIZE="128"
+    DEFAULT_KV_FLAGS=""
+    DEFAULT_ENGRAM_FLAGS=""
 else
     TOKENIZER_MODE="deepseek_v4"
     PARSER="deepseek_v4"
@@ -119,6 +131,22 @@ build_cmd() {  # $1 = prefill | decode
         ASYNC_FLAG="--async-scheduling"
     fi
 
+    # 小模型快速通道调整：dense bf16，无 EP/投机/DeepSeek tokenizer；连接器改用
+    # CI 在 A3 验证过的 MooncakeConnectorV1（P/D 监听端口错开，与上游 PD E2E 一致）。
+    if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+        ASYNC_FLAG=""
+        ADDITIONAL_CFG=""
+        if [[ "$ROLE" == "prefill" ]]; then
+            KV_PORT="30000"
+        else
+            KV_PORT="30200"
+        fi
+    fi
+    local ADDITIONAL_FLAG=""
+    if [[ -n "$ADDITIONAL_CFG" ]]; then
+        ADDITIONAL_FLAG="--additional-config $ADDITIONAL_CFG"
+    fi
+
     # shellcheck disable=SC2089
     CMD=(
         vllm serve
@@ -130,8 +158,6 @@ build_cmd() {  # $1 = prefill | decode
         --served-model-name dsv4
         --model "$MODEL"
         --seed 1024
-        --enable-expert-parallel
-        --max-model-len 1048576
         --max-num-batched-tokens "$MAX_TOKENS"
         --max-num-seqs "$MAX_SEQS"
         $ASYNC_FLAG
@@ -141,18 +167,30 @@ build_cmd() {  # $1 = prefill | decode
         --load-format "$LOAD_FORMAT"
         $LOADER_EXTRA_FLAG
         --trust-remote-code
-        --tokenizer-mode "$TOKENIZER_MODE"
-        --tool-call-parser "$PARSER"
-        --enable-auto-tool-choice
-        --reasoning-parser "$PARSER"
         --gpu-memory-utilization 0.9
-        --speculative-config "{\"num_speculative_tokens\":5,\"method\":\"dspark\",\"enforce_eager\":${SPEC_ENFORCE_EAGER}}"
-        $COMPILATION_FLAG
-        --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"${ENGINE_ID}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DECODE_DP},\"tp_size\":1,\"pp_size\":1}}}"
-        --additional-config "$ADDITIONAL_CFG"
         --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
-        --cp-kv-cache-interleave-size 1
     )
+    if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+        CMD+=(
+            --max-model-len 4096
+            $COMPILATION_FLAG
+            --kv-transfer-config "{\"kv_connector\":\"MooncakeConnectorV1\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":${DECODE_DP},\"tp_size\":1}}}"
+        )
+    else
+        CMD+=(
+            --enable-expert-parallel
+            --max-model-len 1048576
+            --tokenizer-mode "$TOKENIZER_MODE"
+            --tool-call-parser "$PARSER"
+            --enable-auto-tool-choice
+            --reasoning-parser "$PARSER"
+            --speculative-config "{\"num_speculative_tokens\":5,\"method\":\"dspark\",\"enforce_eager\":${SPEC_ENFORCE_EAGER}}"
+            $COMPILATION_FLAG
+            --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"${ENGINE_ID}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DECODE_DP},\"tp_size\":1,\"pp_size\":1}}}"
+            $ADDITIONAL_FLAG
+            --cp-kv-cache-interleave-size 1
+        )
+    fi
     # prefill 为 DP=1：不加 data-parallel-address/rank（否则 vLLM 判定 external LB 要求 DP>1）
     if [[ "$ROLE" == "prefill" ]]; then
         CMD+=(--host "$HOST" --port 10000 --no-enable-prefix-caching "$ENFORCE_EAGER_FLAG")
