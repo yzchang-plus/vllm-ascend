@@ -61,15 +61,19 @@ if [[ "$MODEL_FAMILY" == "v41" ]]; then
     PARSER="deepseek_v41"
     BLOCK_SIZE="128"
     DEFAULT_KV_FLAGS=""
+    # V4.1 官方部署配置：engram 表放主机内存；留在设备侧时 A3 每卡约占 11.5GB，显存放不下 KV cache。
+    DEFAULT_ENGRAM_FLAGS='--engram-config {"cpu_offload":true,"dp_shared_memory":true}'
 else
     TOKENIZER_MODE="deepseek_v4"
     PARSER="deepseek_v4"
     BLOCK_SIZE="32"
     DEFAULT_KV_FLAGS='--kv-cache-dtype fp8 --attention-config {"indexer_kv_dtype":"fp8"} --no-disable-hybrid-kv-cache-manager'
+    DEFAULT_ENGRAM_FLAGS=""
 fi
 # KV_FLAGS 可覆盖：A3 不支持 FP8 attention，带 kv fp8 启动会触发平台层硬断言（VllmConfig 校验失败），
 # 在 A3 上跑 v4 权重时传 KV_FLAGS= 置空。
 KV_FLAGS="${KV_FLAGS-$DEFAULT_KV_FLAGS}"
+ENGRAM_FLAGS="${ENGRAM_FLAGS-$DEFAULT_ENGRAM_FLAGS}"
 LOG="${LOG_DIR}/01_pd_${ROLE}.log"
 
 # ---- 启动前 dump ----
@@ -133,6 +137,7 @@ build_cmd() {  # $1 = prefill | decode
         $ASYNC_FLAG
         --block-size "$BLOCK_SIZE"
         $KV_FLAGS
+        $ENGRAM_FLAGS
         --load-format "$LOAD_FORMAT"
         $LOADER_EXTRA_FLAG
         --trust-remote-code
