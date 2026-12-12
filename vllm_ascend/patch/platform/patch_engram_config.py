@@ -15,13 +15,12 @@
 # limitations under the License.
 #
 
-"""Engram patches: PCP host-table sharing and loader-aware auto-inference."""
+"""Engram patches: PCP host-table sharing."""
 
 import importlib.util
 
 # Older vLLM builds have no Engram config to patch.
 if importlib.util.find_spec("vllm.config.engram") is not None:
-    from vllm.config import VllmConfig
     from vllm.config.engram import EngramConfig
 
     # TODO: Remove this override once all supported vLLM versions natively
@@ -39,25 +38,3 @@ if importlib.util.find_spec("vllm.config.engram") is not None:
             raise ValueError("Engram embedding_across_dp is not supported with elastic EP yet.")
 
     EngramConfig.verify_parallel_config = verify_parallel_config
-
-    # vLLM auto-infers EngramConfig() (cpu_offload=True by default) from
-    # engram_layer_ids on every platform, before platform validation runs.
-    # BigTensorLoader restores finalized device weights and the engram tables
-    # stay outside the snapshot, so an unconfigured run must keep the
-    # no-engram path (per-rank device tables) instead of silently allocating
-    # huge pinned host tables. Skip the auto-inference for that loader; an
-    # explicit --engram-config still reaches the original resolver and is
-    # validated there and by the platform.
-    if hasattr(VllmConfig, "_resolve_and_verify_engram_config"):
-        _original_resolve_and_verify_engram_config = VllmConfig._resolve_and_verify_engram_config
-
-        def _resolve_and_verify_engram_config(self) -> None:
-            load_config = getattr(self, "load_config", None)
-            if (
-                getattr(load_config, "load_format", None) == "bigtensorloader"
-                and getattr(self, "engram_config", None) is None
-            ):
-                return
-            _original_resolve_and_verify_engram_config(self)
-
-        VllmConfig._resolve_and_verify_engram_config = _resolve_and_verify_engram_config

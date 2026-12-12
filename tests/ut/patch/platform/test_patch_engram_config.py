@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-# The BigTensorLoader auto-inference skip lives in the engram patch (it wraps
-# vLLM's resolver); importing it here runs the same code path as the engine.
+# The engram parallel-config patch lives in the engram patch module; importing
+# it here runs the same code path as the engine.
 import vllm_ascend.patch.platform.patch_engram_config  # noqa: F401
 
 
@@ -128,8 +128,8 @@ def test_platform_leaves_non_engram_models_alone(engram_config):
     assert engram_config.engram_config is None
 
 
-def test_bigtensorloader_skips_auto_engram_infer_on_deepseek_v41(engram_config):
-    from vllm.config import VllmConfig
+def test_bigtensorloader_matches_default_loader_engram_auto_infer(engram_config):
+    from vllm.config import EngramConfig, VllmConfig
 
     from vllm_ascend.platform import _validate_engram_config
 
@@ -137,7 +137,10 @@ def test_bigtensorloader_skips_auto_engram_infer_on_deepseek_v41(engram_config):
     engram_config.load_config.load_format = "bigtensorloader"
     VllmConfig._resolve_and_verify_engram_config(engram_config)
     _validate_engram_config(engram_config)
-    assert engram_config.engram_config is None
+    # The loader stays neutral: an unconfigured run auto-infers the same
+    # host-offload engram config as the default loader.
+    assert type(engram_config.engram_config) is EngramConfig
+    assert engram_config.engram_config.cpu_offload
 
 
 def test_bigtensorloader_retains_explicit_engram_config(engram_config):

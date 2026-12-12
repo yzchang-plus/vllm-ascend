@@ -2416,12 +2416,11 @@ def _validate_engram_config(vllm_config: VllmConfig) -> None:
         return
     load_format = vllm_config.load_config.load_format
     if engram_config is None:
-        # Upstream auto-infers EngramConfig from engram_layer_ids before
-        # platform validation runs; patch_engram_config.py skips that
-        # auto-inference for bigtensorloader so unconfigured runs keep the
-        # no-engram path. An explicit config is retained and validated below.
-        if load_format == "bigtensorloader":
-            return
+        # The loader stays neutral towards engram: an unconfigured run resolves
+        # exactly like the default loader (upstream auto-infers EngramConfig
+        # from engram_layer_ids; older vLLM builds skip the auto-defaults on
+        # non-CUDA platforms, so supply the native config here and reuse the
+        # upstream resolver and validation). An explicit config is kept.
         if (
             model_config is None
             or model_config.architecture != "DeepseekV41ForCausalLM"
