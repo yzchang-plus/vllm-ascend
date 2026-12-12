@@ -478,7 +478,8 @@ print("PLUGIN MISSING: ascend_model 插件未生效，引擎会退回上游 CUDA
 if allowed is not None and "ascend_model" not in allowed.split(","):
     print("原因: VLLM_PLUGINS 是插件白名单，未包含 ascend_model。执行 unset VLLM_PLUGINS 后重跑")
 elif "ascend_model" not in eps:
-    print("原因: 安装元数据缺少 ascend_model 入口点。在仓库目录执行 pip install -e . --no-deps 后重跑")
+    print("原因: 安装元数据缺少 ascend_model 入口点。先执行 pip install -e . --no-deps，"
+          "再执行 python bt_e2e_validation/00_fix_plugin_meta.py 清理旧记录，然后重跑")
 else:
     print("原因: ascend_model 加载时抛出异常，堆栈如下:")
     try:
