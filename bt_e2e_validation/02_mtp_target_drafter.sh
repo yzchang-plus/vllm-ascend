@@ -120,11 +120,16 @@ CMD=(
 # v4/v41 严格沿用测试人员原始参数。
 if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
     SPEC_MODEL="${SPEC_MODEL:-/home/cyz/weights/Qwen3-8B-DFlash-b16}"
+    # W8A8/msmodelslim 量化权重需 QUANT=ascend；bf16 权重保持 none。
+    QUANT="${QUANT:-none}"
     CMD+=(
         --max-model-len 4096
         --enforce-eager
         --speculative-config "{\"method\":\"dflash\",\"model\":\"${SPEC_MODEL}\",\"num_speculative_tokens\":3}"
     )
+    if [[ "$QUANT" != "none" ]]; then
+        CMD+=(--quantization "$QUANT")
+    fi
 else
     CMD+=(
         --enable-expert-parallel
