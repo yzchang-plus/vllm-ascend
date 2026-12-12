@@ -4,6 +4,10 @@
 #       指纹应自动按 model_role 区分目录，避免 drafter 覆盖 target。
 #
 # 用法：bash 02_mtp_target_drafter.sh
+#   小模型快速通道（推荐先跑）：MODEL_FAMILY=qwen3 + 本地 Qwen3-8B/DFlash draft，
+#     2 张卡跑完 fresh/restore 两轮，快速验证 draft 经 loader 的快照保存与二次恢复。
+#     注意：DFlash draft 是独立权重目录，指纹天然按 model 路径区分；同 checkpoint 内嵌
+#     draft 的 model_role 冲突场景（修复本意）仍需 MODEL_FAMILY=v41 验证。
 # 退出码：0=PASS，非 0=FAIL
 
 set -u
@@ -33,6 +37,15 @@ if [[ "$MODEL_FAMILY" == "v41" ]]; then
     DEFAULT_ENGRAM_FLAGS='--engram-config {"cpu_offload":true,"dp_shared_memory":true}'
     DEFAULT_MAX_TOKENS="432"
     DEFAULT_GPU_UTIL="0.95"
+elif [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+    # 小模型快速通道：本地 Qwen3-8B（dense bf16 约 16GB）+ DFlash draft，2 张卡即可。
+    TOKENIZER_MODE=""
+    PARSER=""
+    BLOCK_SIZE="128"
+    DEFAULT_KV_FLAGS=""
+    DEFAULT_ENGRAM_FLAGS=""
+    DEFAULT_MAX_TOKENS="2048"
+    DEFAULT_GPU_UTIL="0.85"
 else
     TOKENIZER_MODE="deepseek_v4"
     PARSER="deepseek_v4"
@@ -87,29 +100,42 @@ CMD=(
     --served-model-name dsv4
     --model "$MODEL"
     --seed 1024
-    --enable-expert-parallel
-    --max-model-len 1048576
     --max-num-batched-tokens "$MAX_TOKENS"
     --max-num-seqs 56
-    --async-scheduling
     --block-size "$BLOCK_SIZE"
     $KV_FLAGS
     $ENGRAM_FLAGS
     --no-enable-prefix-caching
     --load-format "$LOAD_FORMAT"
     --trust-remote-code
-    --tokenizer-mode "$TOKENIZER_MODE"
-    --tool-call-parser "$PARSER"
-    --enable-auto-tool-choice
-    --reasoning-parser "$PARSER"
     --gpu-memory-utilization "$GPU_UTIL"
-    --speculative-config '{"num_speculative_tokens":5,"method":"dspark","enforce_eager":false}'
-    --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
-    --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"kv_consumer\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"1\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DP_SIZE},\"tp_size\":1,\"pp_size\":1}}}"
-    --additional-config "{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true,\"enable_static_kernel\":false},\"enable_cpu_binding\":true,\"multistream_overlap_shared_expert\":true,\"recompute_scheduler_enable\":true,\"enable_shared_expert_dp\":true,\"combine_quant_mode\":${COMBINE_QUANT_MODE}}"
     --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
-    --cp-kv-cache-interleave-size 1
 )
+# 族相关参数：qwen3 小模型走最小配置（无 EP / 无 DeepSeek tokenizer / 无 KV 传输 / eager）；
+# v4/v41 严格沿用测试人员原始参数。
+if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+    SPEC_MODEL="${SPEC_MODEL:-/home/cyz/weights/Qwen3-8B-DFlash-b16}"
+    CMD+=(
+        --max-model-len 4096
+        --enforce-eager
+        --speculative-config "{\"method\":\"dflash\",\"model\":\"${SPEC_MODEL}\",\"num_speculative_tokens\":3}"
+    )
+else
+    CMD+=(
+        --enable-expert-parallel
+        --max-model-len 1048576
+        --async-scheduling
+        --tokenizer-mode "$TOKENIZER_MODE"
+        --tool-call-parser "$PARSER"
+        --enable-auto-tool-choice
+        --reasoning-parser "$PARSER"
+        --speculative-config '{"num_speculative_tokens":5,"method":"dspark","enforce_eager":false}'
+        --compilation-config '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+        --kv-transfer-config "{\"kv_connector\":\"MooncakeHybridConnector\",\"kv_role\":\"kv_consumer\",\"kv_port\":\"${KV_PORT}\",\"kv_load_failure_policy\":\"fail\",\"engine_id\":\"1\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1,\"pp_size\":1},\"decode\":{\"dp_size\":${DP_SIZE},\"tp_size\":1,\"pp_size\":1}}}"
+        --additional-config "{\"ascend_compilation_config\":{\"enable_npugraph_ex\":true,\"enable_static_kernel\":false},\"enable_cpu_binding\":true,\"multistream_overlap_shared_expert\":true,\"recompute_scheduler_enable\":true,\"enable_shared_expert_dp\":true,\"combine_quant_mode\":${COMBINE_QUANT_MODE}}"
+        --cp-kv-cache-interleave-size 1
+    )
+fi
 
 if [[ "$LOAD_FORMAT" == "bigtensorloader" ]]; then
     CMD+=(--model-loader-extra-config "{\"fast_restore\":true,\"checkpoint_path\":\"${SHARED_CKPT}\",\"verify\":\"none\",\"bulk_h2d\":${BULK_H2D}}")
