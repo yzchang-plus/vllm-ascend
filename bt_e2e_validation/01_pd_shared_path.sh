@@ -171,11 +171,16 @@ build_cmd() {  # $1 = prefill | decode
         --disable-access-log-for-endpoints /health,/metrics,/snapshot/health,/v1/fault_tolerance/status
     )
     if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+        # W8A8/msmodelslim 量化权重需 QUANT=ascend；bf16 权重保持 none。
+        QUANT="${QUANT:-none}"
         CMD+=(
             --max-model-len 4096
             $COMPILATION_FLAG
             --kv-transfer-config "{\"kv_connector\":\"MooncakeConnectorV1\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":${DECODE_DP},\"tp_size\":1}}}"
         )
+        if [[ "$QUANT" != "none" ]]; then
+            CMD+=(--quantization "$QUANT")
+        fi
     else
         CMD+=(
             --enable-expert-parallel
