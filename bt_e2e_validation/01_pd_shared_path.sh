@@ -173,10 +173,13 @@ build_cmd() {  # $1 = prefill | decode
     if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
         # W8A8/msmodelslim 量化权重需 QUANT=ascend；bf16 权重保持 none。
         QUANT="${QUANT:-none}"
+        # extra config 的 dp_size 描述的是当前引擎自身的并行度：进程内 DP 下每个
+        # EngineCore 的 data_parallel_size=1（check_kv_extra_config 按此校验），
+        # 对端引擎数量由 Mooncake 握手自动发现，与上游 PD E2E 的声明方式一致。
         CMD+=(
             --max-model-len 4096
             $COMPILATION_FLAG
-            --kv-transfer-config "{\"kv_connector\":\"MooncakeConnectorV1\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":${DECODE_DP},\"tp_size\":1}}}"
+            --kv-transfer-config "{\"kv_connector\":\"MooncakeConnectorV1\",\"kv_role\":\"${KV_ROLE}\",\"kv_port\":\"${KV_PORT}\",\"kv_connector_extra_config\":{\"prefill\":{\"dp_size\":1,\"tp_size\":1},\"decode\":{\"dp_size\":1,\"tp_size\":1}}}"
         )
         if [[ "$QUANT" != "none" ]]; then
             CMD+=(--quantization "$QUANT")
