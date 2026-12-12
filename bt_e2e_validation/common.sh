@@ -284,6 +284,32 @@ wait_for_dp_ports() {
     return 1
 }
 
+# ---- 单进程直接启动（无 external LB DP）----
+# dense（非 MoE）模型不支持 external data parallel，带 --data-parallel-rank/address
+# 启动会报 "Non-MoE models do not support external data parallel mode"。这里起单个
+# 引擎进程：CMD 自带 --data-parallel-size（>1 时为进程内 DP，多卡经
+# ASCEND_RT_VISIBLE_DEVICES 逗号列表暴露），不注入 external DP 参数。
+# 用法：launch_engine_direct <cmd_var> <log_file> <devices_csv> <port>
+launch_engine_direct() {
+    local cmd_name="$1"
+    local log_file="$2"
+    local devices_csv="$3"
+    local port="$4"
+    local -a cmd
+    eval "cmd=(\"\${${cmd_name}[@]}\")"
+    cmd+=(--host "$HOST_IP" --port "$port")
+    log_info "直接启动引擎 device=${devices_csv} port=${port}，日志：$log_file"
+    printf '  %s\n' "${cmd[*]}"
+    MASTER_ADDR="$HOST_IP" MASTER_PORT="${BT_MASTER_PORT:-9200}" WORLD_SIZE=1 RANK=0 LOCAL_RANK=0 \
+    HCCL_BUFFSIZE="${HCCL_BUFFSIZE:-1024}" \
+    ASCEND_RT_VISIBLE_DEVICES="$devices_csv" ASCEND_DEVICE_ID=0 \
+        setsid "${cmd[@]}" >"$log_file" 2>&1 &
+    local pid=$!
+    record_engine_pid "$pid"
+    ENGINE_LOGS+=("$log_file")
+    log_info "engine PID=$pid"
+}
+
 # ---- 递归列出 pid 的所有后代 ----
 # vLLM 的 Worker（VLLM::Worker_DPx_EPx）会脱离父进程的进程组，只按 pgid 杀会留下
 # 占着 NPU 显存的孤儿进程，导致下一轮启动失败。

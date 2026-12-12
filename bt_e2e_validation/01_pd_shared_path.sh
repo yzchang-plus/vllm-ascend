@@ -216,7 +216,13 @@ launch_prefill() {
 # ---- 启动 decode（4 个独立进程；both 模式默认用 NPU 4-7 避开 prefill 的 0-3）----
 launch_decode() {  # $1 = from_both 时默认 BT_DEVICES="4 5 6 7"
     build_cmd decode
-    if [[ "${1:-}" == "from_both" ]]; then
+    if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+        # dense 模型不支持 external data parallel：单进程 + 进程内 DP，
+        # DECODE_DP 张卡经 ASCEND_RT_VISIBLE_DEVICES 暴露，共用一个 API 端口。
+        local devs="${BT_DEVICES:-0,1}"
+        devs="${devs// /,}"
+        launch_engine_direct CMD "${LOG_DIR}/01_pd_decode_rank0.log" "$devs" 20000
+    elif [[ "${1:-}" == "from_both" ]]; then
         BT_DEVICES="${BT_DEVICES:-4 5 6 7}" start_dp_engines CMD "${LOG_DIR}/01_pd_decode" "$DECODE_DP" "$HOST_IP" 20000
     else
         start_dp_engines CMD "${LOG_DIR}/01_pd_decode" "$DECODE_DP" "$HOST_IP" 20000
@@ -225,7 +231,13 @@ launch_decode() {  # $1 = from_both 时默认 BT_DEVICES="4 5 6 7"
 
 # ---- 等待所有 API 端口启动（默认 BT_START_TIMEOUT=1800s）----
 wait_prefill_ready() { wait_for_port 10000; }
-wait_decode_ready() { wait_for_dp_ports "$DECODE_DP" 20000; }
+wait_decode_ready() {
+    if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+        wait_for_port 20000
+    else
+        wait_for_dp_ports "$DECODE_DP" 20000
+    fi
+}
 
 ENGINE_LOGS=()
 STARTUP_OK=0

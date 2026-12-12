@@ -65,6 +65,11 @@ GPU_UTIL="${GPU_UTIL:-$DEFAULT_GPU_UTIL}"
 BULK_H2D="${BT_BULK_H2D:-true}"
 # DP size 可覆盖：默认 4（测试人员原始 decode 拓扑）。A3（64GB 卡）上权重至少需要 8 路切分，用 DP_SIZE=8。
 DP_SIZE="${DP_SIZE:-4}"
+if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+    # dense 模型不支持 external data parallel（Non-MoE 报错），qwen3 固定单进程直接启动；
+    # 单进程内已同时包含 target 与 draft 两套快照，验证点不受影响。
+    DP_SIZE=1
+fi
 # 端口可覆盖：与其他场景（如 01）并行运行时必须错开，否则 API / DP rpc /
 # torch.distributed / KV 传输端口互相冲突，端口探测也会串场。
 # 独占机器时保持测试人员原始值：API 10000 起、rpc 12325、kv 30100。
@@ -142,8 +147,14 @@ if [[ "$LOAD_FORMAT" == "bigtensorloader" ]]; then
 fi
 log_info "load_format=$LOAD_FORMAT"
 
-# ---- 启动 4 个 DP rank 进程 ----
-start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" "$BASE_PORT"
+# ---- 启动引擎（qwen3 单进程直接启动；DeepSeek 族沿用 external DP 多进程）----
+if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+    Q3_DEV="${BT_DEVICES:-0}"
+    Q3_DEV="${Q3_DEV%% *}"
+    launch_engine_direct CMD "${LOG_DIR}/02_mtp_rank0.log" "$Q3_DEV" "$BASE_PORT"
+else
+    start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" "$BASE_PORT"
+fi
 
 # ---- 等待所有 rank 监听 ----
 if ! wait_for_dp_ports "$DP_SIZE" "$BASE_PORT"; then
@@ -208,7 +219,11 @@ log_info "关闭引擎，做第二次启动以验证 fast restore 命中"
 kill_all_engines
 sleep 10
 
-start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" "$BASE_PORT" "_2nd"
+if [[ "$MODEL_FAMILY" == "qwen3" ]]; then
+    launch_engine_direct CMD "${LOG_DIR}/02_mtp_rank0.log_2nd" "$Q3_DEV" "$BASE_PORT"
+else
+    start_dp_engines CMD "${LOG_DIR}/02_mtp" "$DP_SIZE" "$HOST_IP" "$BASE_PORT" "_2nd"
+fi
 
 if ! wait_for_dp_ports "$DP_SIZE" "$BASE_PORT"; then
     for ENGINE_LOG in "${ENGINE_LOGS[@]}"; do
